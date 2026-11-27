@@ -27,7 +27,7 @@ export class UserRepository {
 
   async update(id, updateData) {
     return await UserModel.findByIdAndUpdate(id, updateData, {
-      new: true,
+      returnDocument: 'after',
       runValidators: true,
     })
       .select('-password')
