@@ -4,14 +4,20 @@ import { DeliveryModel } from '../models/delivery.model.js';
 import { USER_ROLES } from '../constants/index.js';
 
 export class MockRepository {
-  async insertUsers(users) {
+ async insertUsers(users) {
     if (!users.length) return [];
-    const inserted = await UserModel.insertMany(users, { ordered: false });
-    return inserted.map((doc) => {
-      const obj = doc.toObject();
-      delete obj.password;
-      return obj;
-    });
+    try {
+      const inserted = await UserModel.insertMany(users, { ordered: false });
+      return inserted.map((doc) => {
+        const obj = doc.toObject();
+        delete obj.password;
+        return obj;
+      });
+    } catch (error) {
+      throw new DatabaseError('Error al insertar usuarios de prueba en MongoDB.', {
+        reason: error.message,
+      });
+    }
   }
 
   async insertOrders(orders) {

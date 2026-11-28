@@ -7,6 +7,10 @@ import {
   ORDER_STATUS,
   USER_ROLES,
 } from '../constants/index.js';
+import {
+  InvalidMockCollectionError,
+  InvalidMockQtyError,
+} from '../errors/domain.error.js';
 import { MockRepository } from '../repositories/mock.repository.js';
 
 const FIRST_NAMES = [
@@ -16,7 +20,7 @@ const FIRST_NAMES = [
 
 const LAST_NAMES = [
   'Pérez', 'Gómez', 'Quispe', 'Mamani', 'Flores', 'Rojas',
-  'Castro', 'Huamán', 'Vargas', 'Mendoza', 'paredes'.replace(/^p/, 'P'), 'Salazar',
+  'Castro', 'Huamán', 'Vargas', 'Mendoza', 'Paredes', 'Salazar',
 ];
 
 const STREETS = [
@@ -34,14 +38,38 @@ const SAMPLE_ITEMS = [
   { title: 'Lámina burbuja 10m', unitPrice: 18.0 },
 ];
 
+const VALID_COLLECTIONS = new Set(Object.values(MOCK_COLLECTIONS));
+
 function pickRandom(list) {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-function parseQty(rawQty, defaultQty = 5, maxQty = 100) {
-  const parsed = Number.parseInt(rawQty, 10);
-  if (Number.isNaN(parsed) || parsed < 1) return defaultQty;
-  return Math.min(parsed, maxQty);
+function parseStrictQty(rawQty, defaultQty = 5, maxQty = 100) {
+  if (rawQty === undefined || rawQty === null || String(rawQty).trim() === '') {
+    return defaultQty;
+  }
+
+  const str = String(rawQty).trim();
+  if (!/^-?\d+$/.test(str)) {
+    throw new InvalidMockQtyError(
+      `La cantidad "${rawQty}" no es un número entero válido.`
+    );
+  }
+
+  const parsed = Number.parseInt(str, 10);
+  if (parsed <= 0) {
+    throw new InvalidMockQtyError(
+      `La cantidad (${parsed}) debe ser mayor que cero. No se permiten valores negativos ni cero.`
+    );
+  }
+
+  if (parsed > maxQty) {
+    throw new InvalidMockQtyError(
+      `La cantidad (${parsed}) supera el máximo permitido (${maxQty}).`
+    );
+  }
+
+  return parsed;
 }
 
 export class MockService {
@@ -73,7 +101,7 @@ export class MockService {
   }
 
   generateUsers(qty = 5) {
-    const count = parseQty(qty, 5);
+    const count = parseStrictQty(qty, 5);
     const rolesPool = [USER_ROLES.USER, USER_ROLES.USER, USER_ROLES.COURIER, USER_ROLES.ADMIN];
     return Array.from({ length: count }, (_, idx) =>
       this.buildUserDoc(idx + 1, pickRandom(rolesPool))
@@ -81,14 +109,14 @@ export class MockService {
   }
 
   generateCouriers(qty = 3) {
-    const count = parseQty(qty, 3);
+    const count = parseStrictQty(qty, 3);
     return Array.from({ length: count }, (_, idx) =>
       this.buildUserDoc(idx + 1, USER_ROLES.COURIER)
     );
   }
 
   generateOrders(qty = 5, availableUsers = []) {
-    const count = parseQty(qty, 5);
+    const count = parseStrictQty(qty, 5);
     const statuses = Object.values(ORDER_STATUS);
     const priorities = Object.values(ORDER_PRIORITY);
 
@@ -131,7 +159,7 @@ export class MockService {
   }
 
   generateDeliveries(qty = 5, availableOrders = [], availableCouriers = []) {
-    const count = parseQty(qty, 5);
+    const count = parseStrictQty(qty, 5);
     const statuses = Object.values(DELIVERY_STATUS);
 
     const ordersPool = availableOrders.length
@@ -168,8 +196,15 @@ export class MockService {
   }
 
   async seedDatabase({ qty = 10, coleccion = MOCK_COLLECTIONS.USERS } = {}) {
-    const count = parseQty(qty, 10);
+    const count = parseStrictQty(qty, 10);
     const collection = String(coleccion || MOCK_COLLECTIONS.USERS).toLowerCase();
+
+    if (!VALID_COLLECTIONS.has(collection)) {
+      throw new InvalidMockCollectionError(
+        `Colección inválida "${collection}". Usa: users, orders, deliveries o all.`
+      );
+    }
+
     const hashedDefaultPassword = await bcrypt.hash('ShipNow123!', 10);
 
     if (collection === MOCK_COLLECTIONS.USERS) {
@@ -222,44 +257,36 @@ export class MockService {
       return { insertados: inserted.length, coleccion: 'deliveries' };
     }
 
-    if (collection === MOCK_COLLECTIONS.ALL) {
-      const usersBatch = [
-        ...Array.from({ length: Math.max(2, Math.ceil(count * 0.6)) }, (_, idx) =>
-          this.buildUserDoc(idx + 1, USER_ROLES.USER, hashedDefaultPassword)
-        ),
-        ...Array.from({ length: Math.max(2, Math.ceil(count * 0.4)) }, (_, idx) =>
-          this.buildUserDoc(idx + 1, USER_ROLES.COURIER, hashedDefaultPassword)
-        ),
-      ];
-      const insertedUsers = await this.mockRepository.insertUsers(usersBatch);
-      const customers = insertedUsers.filter((u) => u.role === USER_ROLES.USER);
-      const couriers = insertedUsers.filter((u) => u.role === USER_ROLES.COURIER);
+    const usersBatch = [
+      ...Array.from({ length: Math.max(2, Math.ceil(count * 0.6)) }, (_, idx) =>
+        this.buildUserDoc(idx + 1, USER_ROLES.USER, hashedDefaultPassword)
+      ),
+      ...Array.from({ length: Math.max(2, Math.ceil(count * 0.4)) }, (_, idx) =>
+        this.buildUserDoc(idx + 1, USER_ROLES.COURIER, hashedDefaultPassword)
+      ),
+    ];
+    const insertedUsers = await this.mockRepository.insertUsers(usersBatch);
+    const customers = insertedUsers.filter((u) => u.role === USER_ROLES.USER);
+    const couriers = insertedUsers.filter((u) => u.role === USER_ROLES.COURIER);
 
-      const insertedOrders = await this.mockRepository.insertOrders(
-        this.generateOrders(count, customers)
-      );
-      const insertedDeliveries = await this.mockRepository.insertDeliveries(
-        this.generateDeliveries(count, insertedOrders, couriers)
-      );
-
-      const totalInserted =
-        insertedUsers.length + insertedOrders.length + insertedDeliveries.length;
-
-      return {
-        insertados: totalInserted,
-        coleccion: 'all',
-        detalle: {
-          users: insertedUsers.length,
-          orders: insertedOrders.length,
-          deliveries: insertedDeliveries.length,
-        },
-      };
-    }
-
-    const error = new Error(
-      `Colección inválida "${collection}". Usa: users, orders, deliveries o all.`
+    const insertedOrders = await this.mockRepository.insertOrders(
+      this.generateOrders(count, customers)
     );
-    error.statusCode = 400;
-    throw error;
+    const insertedDeliveries = await this.mockRepository.insertDeliveries(
+      this.generateDeliveries(count, insertedOrders, couriers)
+    );
+
+    const totalInserted =
+      insertedUsers.length + insertedOrders.length + insertedDeliveries.length;
+
+    return {
+      insertados: totalInserted,
+      coleccion: 'all',
+      detalle: {
+        users: insertedUsers.length,
+        orders: insertedOrders.length,
+        deliveries: insertedDeliveries.length,
+      },
+    };
   }
 }

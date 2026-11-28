@@ -1,40 +1,36 @@
 import { MockService } from '../services/mock.service.js';
+import { asyncHandler } from '../middlewares/async.handler.js';
 
 export class MockController {
   constructor() {
     this.mockService = new MockService();
   }
 
-  getUsers = (req, res) => {
+  getUsers = asyncHandler(async (req, res) => {
     const data = this.mockService.generateUsers(req.query.qty);
-    return res.status(200).json(data);
-  };
+    return res.status(200).json({ ok: true, data });
+  });
 
-  getCouriers = (req, res) => {
+  getCouriers = asyncHandler(async (req, res) => {
     const data = this.mockService.generateCouriers(req.query.qty);
-    return res.status(200).json(data);
-  };
+    return res.status(200).json({ ok: true, data });
+  });
 
-  getOrders = (req, res) => {
+  getOrders = asyncHandler(async (req, res) => {
     const data = this.mockService.generateOrders(req.query.qty);
-    return res.status(200).json(data);
-  };
+    return res.status(200).json({ ok: true, data });
+  });
 
-  getDeliveries = (req, res) => {
+  getDeliveries = asyncHandler(async (req, res) => {
     const data = this.mockService.generateDeliveries(req.query.qty);
-    return res.status(200).json(data);
-  };
+    return res.status(200).json({ ok: true, data });
+  });
 
-  seed = async (req, res) => {
-    try {
-      const result = await this.mockService.seedDatabase({
-        qty: req.query.qty,
-        coleccion: req.query.coleccion || req.body?.coleccion,
-      });
-      return res.status(201).json(result);
-    } catch (error) {
-      const status = error.statusCode || 500;
-      return res.status(status).json({ error: error.message });
-    }
-  };
+  seed = asyncHandler(async (req, res) => {
+    const result = await this.mockService.seedDatabase({
+      qty: req.query.qty,
+      coleccion: req.query.coleccion ?? req.body?.coleccion,
+    });
+    return res.status(201).json({ ok: true, ...result });
+  });
 }
