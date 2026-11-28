@@ -1,12 +1,13 @@
 import mongoose from 'mongoose';
-import { config } from './env.config.js';
+import { logger } from './logger.js';
 
-export const connectDB = async () => {
+export const connectDB = async (mongoUri) => {
+  const uri = mongoUri || process.env.MONGODB_URI;
   try {
-    await mongoose.connect(config.mongoUri);
-    console.log(`Base de datos conectada exitosamente en entorno: ${config.nodeEnv}`);
+    await mongoose.connect(uri);
+    logger.info('Conexión a MongoDB establecida');
   } catch (error) {
-    console.error('Error al conectar con MongoDB:', error.message);
+    logger.fatal(`Error crítico al conectar con MongoDB: ${error.message}`);
     process.exit(1);
   }
 };

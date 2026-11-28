@@ -1,3 +1,4 @@
+import { logger } from '../config/logger.js';
 import { ERROR_DICTIONARY } from '../errors/error.dictionary.js';
 
 function normalizeError(err) {
@@ -57,10 +58,15 @@ function normalizeError(err) {
 
 export const errorMiddleware = (err, req, res, _next) => {
   const normalized = normalizeError(err);
+  const context = `${req.method} ${req.originalUrl} -> [${normalized.code}] ${normalized.message}`;
 
-  if (normalized.httpStatus >= 500) {
-    console.error('[ErrorMiddleware]', err);
-  }
+  if (err?.isFatal || normalized.code === 'FATAL_ERROR') {
+  logger.fatal(context, { stack: err?.stack });
+} else if (normalized.httpStatus >= 500) {
+  logger.error(context, { stack: err?.stack });
+} else {
+  logger.warning(context);
+}
 
   return res.status(normalized.httpStatus).json({
     ok: false,
